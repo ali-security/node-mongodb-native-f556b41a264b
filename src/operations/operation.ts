@@ -40,7 +40,7 @@ export interface OperationOptions extends BSONSerializeOptions {
 
   /**
    * @experimental
-   * Specifies the time an operation will run until it throws a timeout error
+   * `timeoutMS` has no effect.
    */
   timeoutMS?: number;
 }
@@ -63,7 +63,7 @@ export abstract class AbstractOperation<TResult = any> {
 
   options: OperationOptions & Abortable;
 
-  /** Specifies the time an operation will run until it throws a timeout error. */
+  /** `timeoutMS` has no effect. */
   timeoutMS?: number;
 
   private _session: ClientSession | undefined;

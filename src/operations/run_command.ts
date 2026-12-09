@@ -17,7 +17,7 @@ export type RunCommandOptions = {
   readPreference?: ReadPreferenceLike;
   /**
    * @experimental
-   * Specifies the time an operation will run until it throws a timeout error
+   * `timeoutMS` has no effect.
    */
   timeoutMS?: number;
   /** @internal */

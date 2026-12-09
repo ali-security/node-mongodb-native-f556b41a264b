@@ -323,7 +323,7 @@ export function parseOptions(
       );
     }
 
-    if (!isReadPreferenceTags && values.includes('')) {
+    if (!isReadPreferenceTags && values.includes('') && !isIgnoredOption(key)) {
       throw new MongoAPIError(`URI option "${key}" cannot be specified with no value`);
     }
 
@@ -415,11 +415,13 @@ export function parseOptions(
         setOption(mongoOptions, key, descriptor, [DEFAULT_OPTIONS.get(key)]);
       }
     } else {
-      const { deprecated } = descriptor;
+      const { deprecated, ignored } = descriptor;
       if (deprecated) {
         const deprecatedMsg = typeof deprecated === 'string' ? `: ${deprecated}` : '';
         emitWarning(`${key} is a deprecated option${deprecatedMsg}`);
       }
+
+      if (ignored) continue;
 
       setOption(mongoOptions, key, descriptor, values);
     }
@@ -644,6 +646,13 @@ function normalizeSrvAllowedHostsSuffix(value: string): string {
   return `.${suffix}`;
 }
 
+/** Ignored options are never validated, since their values have no effect. */
+function isIgnoredOption(key: string): boolean {
+  return Object.entries(OPTIONS).some(
+    ([name, descriptor]) => descriptor.ignored && name.toLowerCase() === key.toLowerCase()
+  );
+}
+
 function setOption(
   mongoOptions: any,
   key: string,
@@ -698,6 +707,8 @@ interface OptionDescriptor {
   default?: any;
 
   deprecated?: boolean | string;
+  /** The option is accepted but has no effect, so it is never stored on the resolved options. */
+  ignored?: boolean;
   /**
    * @param name - the original option name
    * @param options - the options so far for resolution
@@ -1202,7 +1213,7 @@ export const OPTIONS = {
     type: 'boolean'
   },
   timeoutMS: {
-    type: 'uint'
+    ignored: true
   },
   tls: {
     type: 'boolean'

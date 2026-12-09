@@ -14,6 +14,25 @@ describe('Collection', function () {
     await cleanup();
   });
 
+  context('#listSearchIndexes', () => {
+    it('does not throw when given frozen options', () => {
+      const client = new MongoClient('mongodb://localhost:27017');
+      const options = Object.freeze({ timeoutMS: 100 });
+
+      expect(() => client.db().collection('test').listSearchIndexes(options)).to.not.throw();
+    });
+  });
+
+  // CVE-2026-119179: timeoutMS is a no-op, so a Collection never carries one to its operations
+  context('#timeoutMS', () => {
+    it('is undefined even when timeoutMS is set on the Collection options', () => {
+      const client = new MongoClient('mongodb://localhost:27017');
+      const collection = client.db('test').collection('test', { timeoutMS: 100 });
+
+      expect(collection.timeoutMS).to.be.undefined;
+    });
+  });
+
   context('#aggregate', () => {
     // general test for aggregate function
     function testAggregate(config, done) {
