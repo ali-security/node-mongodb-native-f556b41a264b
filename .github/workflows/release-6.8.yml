@@ -1,6 +1,4 @@
 on:
-  push:
-    branches: ['6.8']
   workflow_dispatch: {}
 
 permissions:

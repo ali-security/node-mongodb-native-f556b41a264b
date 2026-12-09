@@ -1,10 +1,12 @@
 name: Check Dependencies
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main]
+  workflow_dispatch:
+    inputs:
+      test-filter:
+        description: 'mocha --grep pattern to scope the unit/integration runs (empty = full suites)'
+        required: false
+        default: ''
 
 permissions:
   contents: read
@@ -12,8 +14,115 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v5
       - name: Install Node and dependencies
         uses: mongodb-labs/drivers-github-tools/node/setup@v2
       - run: npm run check:dependencies
+
+  pack:
+    name: pack (node 24.11.0, npm 11.6.2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24.11.0'
+          cache: npm
+      - run: npm ci
+      - name: Build lib/ and mongodb.d.ts
+        run: npm run build:dts
+      - name: Pack with the npm that packed the public tarball
+        run: |
+          npm i -g npm@11.6.2
+          npm pack
+          tar tzf mongodb-6.21.0.tgz | wc -l
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mongodb-npm-tarball
+          path: mongodb-6.21.0.tgz
+          if-no-files-found: error
+
+  unit:
+    name: unit tests (node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 16]
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: npm 9 for Node 16 (as upstream Evergreen does for gallium)
+        if: matrix.node == 16
+        run: npm i -g npm@9
+      - run: npm ci
+      - name: Unit tests
+        env:
+          SEAL_LEG: unit tests, node ${{ matrix.node }}
+          NODE_OPTIONS: --require ${{ github.workspace }}/.github/seal-skip-report.cjs
+        run: |
+          if [ -n "${{ inputs.test-filter }}" ]; then
+            npx nyc mocha test/unit --no-fail-zero --grep '${{ inputs.test-filter }}'
+          else
+            npx nyc npm run check:unit
+          fi
+
+  integration:
+    name: integration tests (node ${{ matrix.node }}, ${{ matrix.topology }}, mongodb 8.0)
+    # mongodl in drivers-evergreen-tools has no MongoDB download target for ubuntu 26.04 (= ubuntu-latest)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    env:
+      # install-cli.sh runs `uv venv venv` twice; current uv (>=0.9) exits 2 on an existing venv
+      UV_VENV_CLEAR: '1'
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [24, 16]
+        topology: [server, replica_set, sharded_cluster]
+        include:
+          # upstream Evergreen runs its snappy/zstd compression tasks on replica_set
+          - node: 24
+            topology: replica_set
+            compressor: zstd
+          - node: 16
+            topology: replica_set
+            compressor: snappy
+    steps:
+      - uses: actions/checkout@v5
+      - id: mongodb
+        name: Start MongoDB with mongo-orchestration (drivers-evergreen-tools submodule commit)
+        uses: mongodb-labs/drivers-evergreen-tools@d7a7337b384392a09fbe7fc80a7244e6f1226c18
+        with:
+          version: '8.0'
+          topology: ${{ matrix.topology }}
+          auth: auth
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: npm 9 for Node 16 (as upstream Evergreen does for gallium)
+        if: matrix.node == 16
+        run: npm i -g npm@9
+      - run: npm ci
+      - name: Integration tests
+        env:
+          MONGODB_URI: ${{ steps.mongodb.outputs.cluster-uri }}
+          AUTH: auth
+          COMPRESSOR: ${{ matrix.compressor }}
+          CRYPT_SHARED_LIB_PATH: ${{ steps.mongodb.outputs.crypt-shared-lib-path }}
+          SEAL_LEG: node ${{ matrix.node }}, topology ${{ matrix.topology }}, MongoDB 8.0, auth enabled, compressor ${{ matrix.compressor || 'none' }}
+          NODE_OPTIONS: --require ${{ github.workspace }}/.github/seal-skip-report.cjs
+        run: |
+          if [ -n "${{ inputs.test-filter }}" ]; then
+            npx nyc mocha --config test/mocha_mongodb.js test/integration --no-fail-zero --grep '${{ inputs.test-filter }}'
+          else
+            npm run check:integration-coverage
+          fi

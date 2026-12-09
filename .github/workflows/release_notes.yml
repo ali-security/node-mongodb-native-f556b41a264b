@@ -7,8 +7,6 @@ on:
         description: 'Enter release PR number'
         required: true
         type: number
-  issue_comment:
-    types: [created]
 
 permissions:
   contents: write
